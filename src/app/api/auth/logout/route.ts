@@ -1,16 +1,22 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import redis from '@/lib/redis';
+import { jwtDecode } from 'jwt-decode';
+import { SessionManager } from '@/lib/session';
 
 export async function POST() {
   try {
     const cookieStore = cookies();
-    const token = (await cookieStore).get('jwt');
+    const token = cookieStore.get('jwt')?.value;
 
     if (token) {
-      // Clear session from Redis if needed
-      const decoded = JSON.parse(atob(token.value.split('.')[1]));
-      await redis.del(`session:${decoded.user.user_id}`);
+      // Get user_id from token
+      const decoded = jwtDecode(token);
+      const userId = decoded?.user?.user_id;
+
+      if (userId) {
+        // Invalidate session in Redis
+        await SessionManager.invalidateSession(userId);
+      }
 
       // Create response with cookie deletion
       const response = new NextResponse(
@@ -33,9 +39,12 @@ export async function POST() {
       return response;
     }
 
-    return NextResponse.json({ status: true, message: 'Logged out successfully.' });
+    return NextResponse.json({ 
+      status: false, 
+      message: 'No active session found.' 
+    });
   } catch (error) {
-    console.error('Logout failed:', error);
+    console.error('Logout error:', error);
     return NextResponse.json(
       { status: false, message: 'Logout failed.' },
       { status: 500 }
